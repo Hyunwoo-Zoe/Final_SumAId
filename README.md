@@ -1,243 +1,247 @@
+# SumAID 환경 설정 가이드
 
-DB-New: 이번 DB 구축 신규 코드 가이드
+## 1. setup_env.sh 실행 시 입력 값 가이드
 
-이 문서는 이번 스프린트에서 새로 추가/수정된 DB 관련 코드만 정리합니다. (기존 기능·문서 제외)
+아래 순서대로 프롬프트가 나옵니다. 각 항목마다 무엇을 입력해야 하는지와 예시를 정리했습니다.
 
-0) 개요
+### (1) LLM/Embedding Provider 선택
 
-목표: 요약 서비스의 메타데이터(User/Summary/File/AccessLog)와 파일 스토리지를 환경별로 안전하게 운영
+**프롬프트:**
+```
+사용할 LLM/Embedding Provider를 선택하세요: [1=openai / 2=hf]
+```
 
-설계 포인트
+**입력 가이드:**
+- KT Cloud에서 비용/키 관리 단순화: `2` (HuggingFace) 추천
+- OpenAI를 쓰면 OPENAI_API_KEY를 추가로 입력해야 함
 
-Dev: SQLite + local storage, 자동 테이블 생성, 로컬 다운로드 디버그 라우트
+**예시:** `2`
 
-Prod: Postgres + S3/MinIO, Alembic 마이그레이션, presigned URL로 직접 다운로드
+---
 
-모든 타임스탬프 UTC, 중요한 제약(고유키/보안) 코드 레벨 강제
+### (2) Tavily API Key
 
-1) 신규/수정 파일 트리
-app/
-├─ config/
-│  └─ settings.py            # ✅ 신규: 환경설정 + prod 안전장치
-├─ infra/
-│  ├─ db.py                  # ✅ 신규: 비동기 DB 엔진/세션 + dev 자동 create_all
-│  └─ s3.py                  # ✅ 신규: local/S3 스토리지 추상화 + presign
-├─ domain/
-│  └─ models.py              # ✅ 신규: User/Summary/File/AccessLog ORM + Unique Index
-├─ controller/
-│  ├─ auth_controller.py                 # ✅ 신규: signup/login/me
-│  ├─ me_summaries_controller.py         # ✅ 신규: 내 요약 조회/다운로드 URL
-│  ├─ summary_admin_controller.py        # ✅ 신규: 관리자 요약/다운로드/삭제
-│  ├─ logs_controller.py                 # ✅ 신규: AccessLog 조회
-│  ├─ webhook_controller.py              # ✅ 신규: (owner,source,title) 업서트
-│  ├─ health_controller.py               # ✅ 신규: ping/health
-│  └─ debug_controller.py                # ✅ 신규: local-download (dev 전용)
-├─ security/
-│  ├─ tokens.py               # ✅ 신규: JWT 발급/검증
-│  ├─ passwords.py            # ✅ 신규: bcrypt 해시/재해시
-│  ├─ deps.py                 # ✅ 신규: get_db(), 인증/권한 DI
-│  └─ rate_limit.py           # ✅ 신규: SlowAPI limiter
-├─ common/
-│  ├─ request_logging.py      # ✅ 신규: JSON 요청 로깅
-│  ├─ security_headers.py     # ✅ 신규: 보안 헤더
-│  ├─ error_handlers.py       # ✅ 신규: 에러 포맷 표준화
-│  └─ json_logger.py          # ✅ 신규: 루트 로거 JSON 포맷
-├─ alembic/                   # ✅ 신규: 스키마 마이그레이션
-│  ├─ versions/
-│  │  └─ 20251027_000000_init.py
-│  └─ alembic.ini (프로젝트 루트에 app/alembic.ini 사용)
-└─ main.py                    # ✅ 수정: lifespan에서 dev 자동 init, 미들웨어/라우트 등록
+**프롬프트:**
+```
+🔑 Tavily API Key를 입력하세요:
+```
 
-2) 환경 변수 (.env 예시)
-# 공통
-ENV=dev                        # dev | prod
-JWT_SECRET=changeme_32chars_minimum_length_required
-BCRYPT_ROUNDS=12
+**입력 가이드:**
+- 웹검색 기능을 쓸 때만 필요
+- 없으면 빈값으로 Enter
 
-# DB
-DB_URL=sqlite+aiosqlite:///./dev.db
-# (prod) DB_URL=postgresql+asyncpg://USER:PASS@HOST:5432/DB
+**예시:** (비워두기 가능)
 
-# Storage
-STORAGE_MODE=local             # local | s3
-LOCAL_STORAGE_ROOT=./_dev_storage
+---
 
-# S3/MinIO (prod에만 필요)
-S3_ENDPOINT=https://s3.example.com
-S3_ACCESS_KEY=...
-S3_SECRET_KEY=...
-S3_BUCKET=summary-files
-S3_REGION=ap-northeast-2
-PRESIGN_EXPIRES_SEC=900
+### (3) OpenAI API Key (OpenAI 선택 시만)
 
-# CORS
-ALLOW_ORIGINS=http://localhost:3000
+**프롬프트:**
+```
+🔑 OpenAI API Key를 입력하세요:
+```
 
+**입력 가이드:**
+- OpenAI를 선택했을 때만 필요
+- 키 없으면 HuggingFace로 진행 권장
 
-Prod 안전장치
+**예시:** `sk-...` (없으면 2번(HF)로 다시 실행)
 
-ENV=prod면: DB_URL은 postgres만 허용, ALLOW_ORIGINS 빈값(비허용) 권장, JWT_SECRET 32자 이상 필수
+---
 
-3) 모델 스키마 (요약)
-User
+### (4) 환경(env) 선택: dev/prod
 
-email(uni), password_hash, role(user|admin), status(active|suspended)
+**프롬프트:**
+```
+환경 (dev/prod) [기본: dev]:
+```
 
-created_at, updated_at (UTC)
+**입력 가이드:**
+- 개발/테스트: `dev` (별도 DB 없이 SQLite 사용)
+- 운영: `prod` (반드시 PostgreSQL 사용)
 
-Summary
+**예시:**
+- 로컬·1차 점검: `dev`
+- KT Cloud 운영: `prod`
 
-owner_id(FK User), source_doc_id, title, model, tokens, created_at, updated_at
+---
 
-Unique Index: (owner_id, source_doc_id, title) → 웹훅 업서트 충돌 방지
+### (5) PostgreSQL DB URL (prod일 때만)
 
-File
+**프롬프트:**
+```
+PostgreSQL DB URL (postgresql+asyncpg://user:pass@host:5432/db):
+```
 
-summary_id(FK Summary), path(스토리지 키), format, size_bytes, checksum, created_at
+**입력 규칙:**
+- 형식: `postgresql+psycopg2://USER:PASS@HOST:PORT/DBNAME` 또는 `postgresql+asyncpg://...`
+- KT Cloud 예시 (우리가 만든 계정):
+  - 유저: `sumaid`
+  - 비번: `skku_sumaid`
+  - DB: `sumaid`
+  - 호스트: `127.0.0.1`
 
-AccessLog
+**예시:**
+```
+postgresql+psycopg2://sumaid:skku_sumaid@127.0.0.1:5432/sumaid
+```
 
-actor_id, summary_id, action("download"), ip, ua, ts(UTC)
+---
 
-4) DB 연결 & 세션 (비동기)
+### (6) JWT Secret (prod일 때만, 32자 이상)
 
-app/infra/db.py
+**프롬프트:**
+```
+JWT Secret (32자 이상 필수):
+```
 
-create_async_engine(settings.db_url, ...)
+**입력 규칙:**
+- 최소 32자, 영문/숫자/기호 섞기
 
-AsyncSessionLocal 팩토리 → security/deps.py::get_db()로 DI
+**예시 (그대로 사용 가능):**
+```
+skku_SumAID_jwt_2025_Ah9pT3rQ6vX2mN7yZ1wK4uB8
+```
 
-dev 전용: init_db_if_needed()에서 create_all() 수행
+---
 
-Tip (초기 에러 방지)
+### (7) 스토리지 모드 선택: local/s3
 
-PYTHONPATH=. 환경 하에서 실행 (모듈 경로 문제 피하기)
+**프롬프트:**
+```
+스토리지 모드 (local/s3) [기본: local]:
+```
 
-uvicorn 예시:
+**입력 가이드:**
+- 파일 업로드/요약 결과를 서버 로컬 디스크에 저장: `local`
+- S3 또는 MinIO 사용: `s3`
 
-PYTHONPATH=. uvicorn app.main:app --reload --port 8001
+**예시:**
+- 첫 배포·간단 점검: `local`
+- 운영에서 객체 스토리지 활용: `s3`
 
-5) 스토리지 추상화
+---
 
-app/infra/s3.py
+### (7-1) s3 선택 시 추가 입력 5개
 
-local 모드: 안전 경로 _safe_local_path(), 원자적 쓰기(tmp→rename), 디버그 다운로드 /debug/local-download?key=...
+#### S3 Endpoint
+- AWS S3: `https://s3.ap-northeast-2.amazonaws.com`
+- MinIO(내부): `http://<MINIO_HOST>:9000`
 
-s3 모드: presign_get(key)로 만료 시간 반영된 다운로드 URL 발급
+#### S3 Access Key
+- 발급 받은 키 (예: `MINIO_ACCESS_KEY`)
 
-컨트롤러는 스토리지 모드를 의존하지 않도록 추상화 함수만 호출
+#### S3 Secret Key
+- 발급 받은 시크릿 (예: `MINIO_SECRET_KEY`)
 
-6) 마이그레이션 (Alembic)
+#### S3 Bucket
+- 사용할 버킷명 (예: `sumaid-prod`)
 
-최초 생성 이후:
+#### S3 Region [기본: ap-northeast-2]
+- 리전 문자열 (MinIO면 빈값/기본도 OK)
 
+---
+
+## 2. .env에 최종 반영되는 주요 항목 (요약)
+
+| 항목 | 설명 |
+|------|------|
+| `ENV` | dev 또는 prod |
+| `DB_URL` | SQLite(dev) 또는 PostgreSQL(prod) 연결 문자열 |
+| `JWT_SECRET` | 32자 이상 (운영 필수) |
+| `STORAGE_MODE` | local 또는 s3 |
+| `S3_*` | s3 선택 시 엔드포인트/키/버킷/리전 |
+| `REDIS_HOST\|PORT\|DB\|TTL` | 기본값 그대로 사용 가능 (로컬 Redis) |
+| `LLM_PROVIDER\|EMBEDDING_MODEL_NAME\|LLM_MODEL_NAME` | 선택에 따라 자동 세팅 |
+| `ALLOW_ORIGINS` | 기본 * (운영에서 보안상 필요 시 도메인으로 제한) |
+
+---
+
+## 3. 데이터베이스 마이그레이션
+
+### dev 환경 (SQLite)
+```bash
 PYTHONPATH=. alembic -c app/alembic.ini upgrade head
+```
 
-
-새 스키마 변경 시:
-
-app/domain/models.py 수정
-
-리비전 생성
-
-PYTHONPATH=. alembic -c app/alembic.ini revision -m "add something" --autogenerate
-
-
-적용
-
+### prod 환경 (PostgreSQL)
+```bash
+# Postgres가 떠 있어야 함 (KT Cloud VM에선 이미 구성)
 PYTHONPATH=. alembic -c app/alembic.ini upgrade head
+```
 
-7) 신규 엔드포인트(요약)
+**참고:** 에러가 나면 메시지 그대로 전달하면 됩니다. (enum 관련 충돌은 이미 코드에 우회 로직 반영)
 
-이번 DB 구축과 직접 연결되는 라우트만 열거
+---
 
-Auth
+## 4. Redis/서버 기동 (KT Cloud 비-systemd 환경)
 
-POST /auth/signup — 회원가입(+JWT)
+### Redis 실행 (데몬)
+```bash
+sudo redis-server /etc/redis/redis.conf --daemonize yes
+redis-cli ping   # PONG 확인
+```
 
-POST /auth/login — 로그인(+JWT)
+### API 서버 실행
+```bash
+# 포그라운드 실행
+PYTHONPATH=. uvicorn app.main:app --host 0.0.0.0 --port 8001
 
-GET /auth/me — 현재 사용자
+# 또는 백그라운드 실행
+nohup bash -lc 'PYTHONPATH=. uvicorn app.main:app --host 0.0.0.0 --port 8001' > app.out 2>&1 &
+```
 
-내 요약
+---
 
-GET /me/summaries — 본인 요약 목록(검색/페이지네이션)
+## 5. 1회용 스모크 테스트 (관리자 계정 생성)
 
-GET /me/summaries/{sid} — 상세 + 파일 메타
+### 회원가입
+```bash
+curl -sS -X POST http://127.0.0.1:8001/auth/signup \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"admin@sumaid.local","password":"Skku_admin#2025"}'
+```
 
-GET /me/summaries/{sid}/download — 스토리지 모드별 다운로드 URL 발급 + AccessLog 기록
+### 로그인
+```bash
+curl -sS -X POST http://127.0.0.1:8001/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"admin@sumaid.local","password":"Skku_admin#2025"}'
+```
 
-관리자
+### API 확인
+응답에서 받은 `access_token`으로 API 확인:
 
-GET /admin/summaries / GET /admin/summaries/{sid}
+```bash
+TOKEN=...  # 위 응답에서 복사
+curl -sS http://127.0.0.1:8001/vector/statistics -H "Authorization: Bearer $TOKEN"
+```
 
-GET /admin/summaries/{sid}/download — 관리자 presign/local URL
+### 권한 설정
+권한 문제 발생 시 DB에서 role을 admin으로 변경:
 
-DELETE /admin/summaries/{sid} — 스토리지 삭제 → DB 메타 삭제
+```bash
+# prod(Postgres) 예시
+PGPASSWORD=skku_sumaid psql -h 127.0.0.1 -U sumaid -d sumaid \
+  -c "UPDATE users SET role='admin' WHERE email='admin@sumaid.local';"
+```
 
-GET /admin/logs/access — 다운로드 접근 로그
+---
 
-웹훅
+## 6. 자주 겪는 이슈 (빠른 해결)
 
-POST /webhook/summary-created
-→ 헤더 X-Webhook-Secret 검증, (owner_id, source_doc_id, title) 업서트
+### ENV 충돌
+- `echo "$ENV"`가 dev/prod가 아니면 `unset ENV` 후 다시 실행
 
-헬스/디버그
+### Redis 미기동
+- `redis-cli ping`이 안 되면:
+  ```bash
+  sudo redis-server /etc/redis/redis.conf --daemonize yes
+  ```
 
-GET /system/ping / GET /system/health
+### 8001 포트 접근 불가
+- VM 보안그룹/방화벽에서 8001 오픈 여부 확인
 
-GET /debug/local-download?key=... (dev 전용)
-
-8) 빠른 시작 (Dev)
-# 1) 가상환경 & 설치
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-
-# 2) .env 작성 (위 샘플 사용: SQLite + local storage)
-cp .env.example .env  # 없다면 수동 생성
-
-# 3) DB 초기화 (dev는 자동 create_all, alembic도 사용 가능)
-PYTHONPATH=. alembic -c app/alembic.ini upgrade head
-
-# 4) 서버 실행
-PYTHONPATH=. uvicorn app.main:app --reload --port 8001
-
-9) 운영 체크리스트 (Prod)
-
- ENV=prod, DB_URL=postgresql+asyncpg://...
-
- JWT_SECRET 32자+
-
- ALLOW_ORIGINS 공란 또는 리버스 프록시로 CORS 제어
-
- STORAGE_MODE=s3 및 S3/MinIO 자격/버킷/리전 설정
-
- Alembic 최신 반영: upgrade head
-
- 헬스체크: /system/health OK
-
- presigned 다운로드 실제 파일 열람 확인
-
-10) 트러블슈팅
-
-ModuleNotFoundError / 상대 경로 임포트 실패
-→ 실행 전 PYTHONPATH=. 지정, 또는 IDE 런 설정에서 워킹디렉터리 프로젝트 루트로 지정
-
-SQLite 파일 권한/락 문제
-→ dev에서 동시 접근 최소화, 필요 시 파일 삭제 후 재생성
-
-presigned URL 403
-→ 시계 불일치(NTP), 버킷/정책/리전 불일치, 만료시간 초과 확인
-
-중복 요약 업로드
-→ 웹훅은 고유키 (owner_id, source_doc_id, title) 업서트로 해결. 키 충돌 시 기존 파일 메타 교체 로직 확인
-
-11) 보안 메모
-
-모든 타임스탬프 UTC 저장, 다운로드 시 AccessLog 반드시 기록
-
-dev용 /debug/local-download는 prod에서 비활성
-
-비밀번호는 bcrypt로 해시, 라운드 변경 시 재해시 업그레이드 지원
-
-JWT는 sub/iat/nbf/exp 포함, issuer/audience 옵션화
+### S3 업로드 실패
+- 엔드포인트/버킷/키 재확인
+- MinIO면 `http://host:9000` 형태 사용
